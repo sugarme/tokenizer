@@ -1152,16 +1152,39 @@ func (n *NormalizedString) RemoveAccents() (retVal *NormalizedString) {
 
 // Lowercase transforms string to lowercase
 func (n *NormalizedString) Lowercase() (retVal *NormalizedString) {
-	n.normalized = strings.ToLower(n.normalized)
-
-	return n
+	return n.mapCase(unicode.ToLower)
 }
 
 // Uppercase transforms string to uppercase
 func (n *NormalizedString) Uppercase() (retVal *NormalizedString) {
-	n.normalized = strings.ToUpper(n.normalized)
+	return n.mapCase(unicode.ToUpper)
+}
 
-	return n
+// mapCase applies fn to each rune of the normalized string. Case mapping can
+// change the byte length of a rune (e.g. 'İ' (2 bytes) -> 'i' (1 byte)), so
+// in that case the alignments are updated with Transform.
+func (n *NormalizedString) mapCase(fn func(rune) rune) *NormalizedString {
+	sizeChanged := false
+	for i := 0; i < len(n.normalized); {
+		r, size := utf8.DecodeRuneInString(n.normalized[i:])
+		if utf8.RuneLen(fn(r)) != size {
+			sizeChanged = true
+			break
+		}
+		i += size
+	}
+
+	if !sizeChanged {
+		n.normalized = strings.Map(fn, n.normalized)
+		return n
+	}
+
+	var changeMap []ChangeMap
+	for _, r := range n.normalized {
+		changeMap = append(changeMap, ChangeMap{RuneVal: string(fn(r)), Changes: 0})
+	}
+
+	return n.Transform(changeMap, 0)
 }
 
 // Clear clears the normalized part of the string
